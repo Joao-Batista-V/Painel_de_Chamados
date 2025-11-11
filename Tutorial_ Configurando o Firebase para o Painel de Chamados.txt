@@ -1,0 +1,78 @@
+﻿Tutorial: Configurando o Firebase para o Painel de Chamados
+Parte 1: Criar o Projeto no Firebase
+O projeto é o "contêiner" principal para seu banco de dados e autenticação.
+1. Acesse o Console do Firebase e faça login com sua conta Google.
+2. Clique em "Adicionar projeto" (ou "Create a project").
+3. Dê um nome ao seu projeto (ex: Painel-Chamados-Equipe).
+4. Clique em "Continuar".
+5. O Firebase perguntará se você quer ativar o Google Analytics. Para este projeto, não é necessário. Você pode desativar a opção.
+6. Clique em "Criar projeto" e aguarde a conclusão.
+Parte 2: Ativar a Autenticação (Login Anônimo)
+Isso permite que os técnicos usem o painel sem precisar criar uma conta de usuário (login/senha). Foi o erro que tivemos anteriormente.
+1. No menu à esquerda do seu novo projeto, clique em Build > Authentication.
+2. Na página que abrir, clique na aba "Sign-in method" (Método de login).
+3. Na lista de "Provedores", encontre "Anônimo" (Anonymous).
+4. Clique no ícone de lápis (Editar), ative a chave e clique em "Salvar".
+Parte 3: Criar o Banco de Dados (Firestore)
+É aqui que os chamados serão armazenados.
+1. No menu à esquerda, clique em Build > Firestore Database.
+2. Clique no botão "Criar banco de dados".
+3. Escolha "Iniciar em modo de teste" (Isso facilita a configuração inicial. Vamos proteger os dados na próxima etapa).
+4. Clique em "Avançar".
+5. Escolha um local para o servidor. Recomendo southamerica-east1 (São Paulo) se estiver no Brasil.
+6. Clique em "Ativar" e aguarde a criação do banco de dados.
+Parte 4: Proteger o Banco de Dados (Regras)
+Esta é a etapa mais importante para a segurança. Vamos substituir as regras de "modo de teste" pelas regras corretas que exigem o login anônimo (que ativamos na Parte 2).
+1. Ainda na tela do Firestore Database, clique na aba "Regras".
+2. Você verá um editor de texto com regras que incluem uma data de validade (request.time < ...).
+3. Apague todo o texto que está lá.
+4. Copie e cole o código abaixo no editor:
+
+
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+  
+    // Permite acesso aos chamados
+    match /chamados/{documentId} {
+      allow read, write: if request.auth != null;
+    }
+    
+    // NOVO: Permite acesso aos técnicos
+    match /tecnicos/{documentId} {
+      allow read, write: if request.auth != null;
+    }
+    
+    // NOVO: Permite acesso às categorias
+    match /categorias/{documentId} {
+      allow read, write: if request.auth != null;
+    }
+  }
+}
+
+
+
+
+5. Clique em "Publicar" (ou "Publish").
+Parte 5: Conectar a Planilha (Arquivo HTML)
+Agora, vamos pegar a "chave de conexão" do seu projeto e colocá-la no seu arquivo HTML.
+1. No canto superior esquerdo, clique no ícone de engrenagem (⚙️) ao lado de "Visão geral do projeto" e selecione "Configurações do projeto".
+2. Na aba "Geral", role para baixo até ver "Seus aplicativos".
+3. Clique no ícone da Web: </>
+4. Dê um apelido ao seu aplicativo (ex: Planilha) e clique em "Registrar aplicativo".
+5. O Firebase mostrará um objeto JavaScript chamado firebaseConfig. Este é o seu objetivo.
+Clique no ícone de "Copiar" ao lado do bloco de código.
+(O código se parecerá com isto):
+const firebaseConfig = {
+  apiKey: "AIza...",
+  authDomain: "seu-projeto.firebaseapp.com",
+  projectId: "seu-projeto",
+  // ...etc
+};
+6. 7. Agora, abra o seu arquivo distribuicao_chamados.html em um editor de texto (como Bloco de Notas, VS Code, etc.).
+8. Encontre a seção firebaseConfig no código (ela está logo no início do script, com os valores "AIzaSyBflis...", etc.).
+9. Cole o seu código firebaseConfig (que você copiou do Firebase) por cima do bloco de código existente no arquivo HTML.
+10. Salve o arquivo distribuicao_chamados.html.
+🚀 Pronto! Como Distribuir
+Você terminou! O seu arquivo distribuicao_chamados.html agora está permanentemente conectado ao seu banco de dados na nuvem.
+Basta enviar este arquivo HTML salvo para Gabriel, João e Paula. Quando eles abrirem o arquivo no navegador, todos estarão vendo e atualizando o mesmo painel em tempo real.
