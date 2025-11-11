@@ -1,0 +1,811 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Distribuição de Chamados</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #f4f7f6; }
+        ::placeholder { color: #9ca3af; }
+        .highlight-text { color: #004d40; }
+        .button-primary { background-color: #00695c; color: white; transition: background-color 0.3s ease; }
+        .button-primary:hover { background-color: #004d40; }
+        .loader { border: 4px solid #f3f3f3; border-top: 4px solid #00695c; border-radius: 50%; width: 40px; height: 40px; animation: spin 1s linear infinite; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        #loading-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background-color: rgba(255, 255, 255, 0.8); display: flex; justify-content: center; align-items: center; z-index: 9999; }
+        
+        /* Centralização das tabelas */
+        th, td {
+            text-align: center; 
+            padding: 12px 16px;
+            white-space: nowrap;
+        }
+        thead th { background-color: #f9fafb; }
+        
+        td.cell-description {
+            max-width: 200px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            text-align: center;
+            @media (max-width: 640px) {
+                white-space: normal;
+            }
+        }
+        .nav-button { padding: 8px 16px; border-radius: 8px; font-weight: 500; cursor: pointer; transition: all 0.2s ease; border: 2px solid transparent; }
+        .nav-button.active { background-color: #004d40; color: white; }
+        .nav-button:not(.active) { color: #374151; background-color: #f3f4f6; border-color: #e5e7eb; }
+        .nav-button:not(.active):hover { background-color: #e5e7eb; }
+        .status-checkbox.verificando { color: #d97706; }
+        .status-checkbox.finalizado { color: #059669; }
+        /* Estilos para a página de Admin (mantido à esquerda) */
+        .admin-list { list-style: none; padding: 0; }
+        .admin-list-item { display: flex; justify-content: space-between; align-items: center; background: #fff; padding: 10px 12px; border: 1px solid #e5e7eb; border-radius: 6px; margin-bottom: 8px; text-align: left; }
+        .admin-delete-btn { background: #fee2e2; color: #b91c1c; border: none; padding: 4px 8px; border-radius: 4px; font-size: 0.875rem; font-weight: 500; cursor: pointer; }
+        .admin-delete-btn:hover { background: #fecaca; }
+        .admin-input { width: 100%; padding: 8px 12px; border: 1px solid #d1d5db; border-radius: 6px; }
+        .admin-submit-btn { background-color: #00695c; color: white; padding: 8px 12px; border: none; border-radius: 6px; font-weight: 500; cursor: pointer; }
+        .admin-submit-btn:hover { background-color: #004d40; }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+
+    <div id="loading-overlay">
+        <div class="loader"></div>
+        <p class="ml-4 text-lg font-semibold highlight-text">Conectando e carregando dados...</p>
+    </div>
+
+    <div class="max-w-7xl mx-auto">
+        
+        <header class="mb-6 space-y-4">
+            <h1 class="text-3xl font-bold highlight-text">Painel de Distribuição de Chamados</h1>
+        </header>
+
+        <div class="mb-6 flex flex-wrap gap-2">
+            <button id="nav-btn-geral" class="nav-button active">Visão Geral</button>
+            <button id="nav-btn-tecnico" class="nav-button">Meus Chamados</button>
+            <button id="nav-btn-admin" class="nav-button">Configurações</button>
+        </div>
+
+        <div id="page-geral">
+            <div class="flex flex-wrap gap-x-6 gap-y-4 items-end mb-6">
+                <div>
+                    <label for="select-distribuidor" class="block text-sm font-medium text-gray-700">Distribuidor da Semana:</label>
+                    <select id="select-distribuidor" class="mt-1 block w-full py-2 px-3 border border-gray-300 bg-white rounded-md shadow-sm focus:outline-none focus:ring-green-700 focus:border-green-700 sm:text-sm">
+                    </select>
+                </div>
+                <p id="user-id-container" class="pb-2 hidden">ID de Usuário: <strong id="user-id-display" class="text-base font-semibold text-gray-800">---</strong></p>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <div class="lg:col-span-1 bg-white p-6 rounded-xl shadow-lg border border-gray-200 self-start">
+                    <h2 class="text-xl font-semibold mb-4 highlight-text">Registrar Novo Chamado</h2>
+                    <form id="form-registro-chamado" class="space-y-4">
+                        <div>
+                            <label for="categoria" class="block text-sm font-medium text-gray-700">Categoria</label>
+                            <select id="categoria" name="categoria" required class="mt-1 block w-full py-2 px-3 border border-gray-300 bg-white rounded-md shadow-sm focus:outline-none focus:ring-green-700 focus:border-green-700 sm:text-sm">
+                                </select>
+                        </div>
+                        <div>
+                            <label for="descricao" class="block text-sm font-medium text-gray-700">Descrição (Opcional)</label>
+                            <textarea id="descricao" name="descricao" rows="3" class="mt-1 block w-full p-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-green-700 focus:border-green-700 sm:text-sm" placeholder="Breve descrição do chamado..."></textarea>
+                        </div>
+                        <div class="border-t pt-4">
+                            <label for="select-proximo-tecnico" class="block text-sm font-medium text-gray-700">Atribuir para (Sugestão):</label>
+                            <select id="select-proximo-tecnico" name="proximo-tecnico" required class="mt-1 block w-full py-2 px-3 border border-gray-300 bg-white rounded-md shadow-sm focus:outline-none focus:ring-green-700 focus:border-green-700 sm:text-sm">
+                            </select>
+                        </div>
+                        <button type="submit" id="submit-button" class="w-full button-primary font-semibold py-2.5 px-4 rounded-lg shadow-md focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-green-700">
+                            Registrar e Atribuir
+                        </button>
+                        <p id="error-message" class="text-red-600 text-sm hidden"></p>
+                    </form>
+                </div>
+
+                <div class="lg:col-span-2 bg-white p-6 rounded-xl shadow-lg border border-gray-200 space-y-10">
+                    <div>
+                        <h2 class="text-xl font-semibold mb-6 highlight-text">Contabilidade de Chamados</h2>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-8">
+                            <div class="bg-gray-50 border border-gray-200 p-4 rounded-lg text-center shadow-sm">
+                                <p class="text-sm font-medium text-gray-500">Hoje</p>
+                                <p id="kpi-hoje" class="text-4xl font-bold highlight-text">0</p>
+                            </div>
+                            <div class="bg-gray-50 border border-gray-200 p-4 rounded-lg text-center shadow-sm">
+                                <p class="text-sm font-medium text-gray-500">Esta Semana</p>
+                                <p id="kpi-semana" class="text-4xl font-bold highlight-text">0</p>
+                            </div>
+                        </div>
+                    </div>
+                    <div>
+                        <h3 class="text-lg font-semibold mb-4 text-gray-800">Contagem por Categoria - Semanal</h3>
+                        <div class="overflow-x-auto">
+                            <table class="min-w-full divide-y divide-gray-200" id="tabela-categorias">
+                                <thead id="tabela-categorias-head" class="bg-gray-100"></thead>
+                                <tbody id="tabela-categorias-body" class="bg-white divide-y divide-gray-200"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                    <div class="border-t pt-10">
+                        <h3 class="text-lg font-semibold mb-4 text-gray-800">Últimos Chamados Registrados (Hoje)</h3>
+                        <div class="overflow-x-auto">
+                            <table class="min-w-full divide-y divide-gray-200" id="tabela-ultimos-chamados">
+                                <thead class="bg-gray-100">
+                                    <tr>
+                                        <th scope="col" class="px-6 py-3 text-xs font-medium text-gray-500 uppercase tracking-wider">Técnico</th>
+                                        <th scope="col" class="px-6 py-3 text-xs font-medium text-gray-500 uppercase tracking-wider">Categoria</th>
+                                        <th scope="col" class="px-6 py-3 text-xs font-medium text-gray-500 uppercase tracking-wider">Descrição</th>
+                                        <th scope="col" class="px-6 py-3 text-xs font-medium text-gray-500 uppercase tracking-wider">Horário</th>
+                                        <th scope="col" class="px-6 py-3 text-xs font-medium text-gray-500 uppercase tracking-wider">Ação</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="tabela-ultimos-chamados-body" class="bg-white divide-y divide-gray-200"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div> <div id="page-tecnico" class="hidden">
+            <div class="bg-white p-6 rounded-xl shadow-lg border border-gray-200 space-y-6">
+                <h2 class="text-xl font-semibold highlight-text">Painel do Técnico: Meus Chamados</h2>
+                <div>
+                    <label for="select-tecnico-view" class="block text-sm font-medium text-gray-700">Selecionar Técnico:</label>
+                    <select id="select-tecnico-view" class="mt-1 block w-full max-w-xs py-2 px-3 border border-gray-300 bg-white rounded-md shadow-sm focus:outline-none focus:ring-green-700 focus:border-green-700 sm:text-sm">
+                    </select>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="min-w-full divide-y divide-gray-200" id="tabela-meus-chamados">
+                        <thead class="bg-gray-100">
+                            <tr>
+                                <th scope="col" class="px-6 py-3 text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
+                                <th scope="col" class="px-6 py-3 text-xs font-medium text-gray-500 uppercase tracking-wider">Categoria</th>
+                                <th scope="col" class="px-6 py-3 text-xs font-medium text-gray-500 uppercase tracking-wider">Descrição</th>
+                                <th scope="col" class="px-6 py-3 text-xs font-medium text-gray-500 uppercase tracking-wider">Ações</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tabela-meus-chamados-body" class="bg-white divide-y divide-gray-200"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div> <div id="page-admin" class="hidden">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                
+                <div class="bg-white p-6 rounded-xl shadow-lg border border-gray-200 space-y-4">
+                    <h2 class="text-xl font-semibold highlight-text">Gerenciar Técnicos</h2>
+                    <form id="form-add-tecnico" class="flex gap-2">
+                        <input type="text" id="input-tecnico-nome" placeholder="Nome do novo técnico" class="admin-input flex-1" required>
+                        <button type="submit" class="admin-submit-btn">Adicionar</button>
+                    </form>
+                    <ul id="list-tecnicos" class="admin-list mt-4 space-y-2">
+                        </ul>
+                </div>
+
+                <div class="bg-white p-6 rounded-xl shadow-lg border border-gray-200 space-y-4">
+                    <h2 class="text-xl font-semibold highlight-text">Gerenciar Categorias</h2>
+                    <form id="form-add-categoria" class="flex gap-2">
+                        <input type="text" id="input-categoria-nome" placeholder="Nome da nova categoria" class="admin-input flex-1" required>
+                        <button type="submit" class="admin-submit-btn">Adicionar</button>
+                    </form>
+                    <ul id="list-categorias" class="admin-list mt-4 space-y-2">
+                        </ul>
+                </div>
+
+            </div>
+        </div> </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { 
+            getAuth, signInAnonymously, onAuthStateChanged,
+            setPersistence, inMemoryPersistence
+        } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { 
+            getFirestore, collection, addDoc, onSnapshot, Timestamp, 
+            setLogLevel, doc, deleteDoc, updateDoc, query, orderBy
+        } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // --- Configuração ---
+        setLogLevel('Debug');
+        const firebaseConfig = {
+            apiKey: "AIzaSyBflisJCifKj7XCibtufqObYTsA2CCcbtU",
+            authDomain: "painel-de-chamados-169c8.firebaseapp.com",
+            projectId: "painel-de-chamados-169c8",
+            storageBucket: "painel-de-chamados-169c8.firebasestorage.app",
+            messagingSenderId: "342264204533",
+            appId: "1:342264204533:web:8e42715bf71d3026de49bc",
+            measurementId: "G-MH6Y685XNX"
+        };
+        
+        // --- Estado da Aplicação (Dinâmico) ---
+        let db, auth;
+        let userId = null;
+        let allChamados = [];
+        let techniciansList = [];
+        let categoriesList = [];
+        let chamadosCollectionRef;
+        let tecnicosCollectionRef;
+        let categoriasCollectionRef;
+        let currentTechnicianView = '';
+
+        // Flags de carregamento
+        let isChamadosLoaded = false;
+        let isTecnicosLoaded = false;
+        let isCategoriasLoaded = false;
+
+        // --- Elementos do DOM ---
+        const loadingOverlay = document.getElementById('loading-overlay');
+        const selectDistribuidorEl = document.getElementById('select-distribuidor');
+        const userIdContainer = document.getElementById('user-id-container');
+        const userIdDisplayEl = document.getElementById('user-id-display');
+        const form = document.getElementById('form-registro-chamado');
+        const categoriaEl = document.getElementById('categoria');
+        const descricaoEl = document.getElementById('descricao');
+        const selectProximoTecnicoEl = document.getElementById('select-proximo-tecnico');
+        const submitButton = document.getElementById('submit-button');
+        const errorMessageEl = document.getElementById('error-message');
+        const kpiHojeEl = document.getElementById('kpi-hoje');
+        const kpiSemanaEl = document.getElementById('kpi-semana');
+        const tabelaCategoriasHead = document.getElementById('tabela-categorias-head');
+        const tabelaCategoriasBody = document.getElementById('tabela-categorias-body');
+        const tabelaUltimosChamadosBody = document.getElementById('tabela-ultimos-chamados-body');
+        const pageGeral = document.getElementById('page-geral');
+        const pageTecnico = document.getElementById('page-tecnico');
+        const pageAdmin = document.getElementById('page-admin');
+        const navBtnGeral = document.getElementById('nav-btn-geral');
+        const navBtnTecnico = document.getElementById('nav-btn-tecnico');
+        const navBtnAdmin = document.getElementById('nav-btn-admin');
+        const selectTecnicoView = document.getElementById('select-tecnico-view');
+        const tabelaMeusChamadosBody = document.getElementById('tabela-meus-chamados-body');
+        const formAddTecnico = document.getElementById('form-add-tecnico');
+        const inputTecnicoNome = document.getElementById('input-tecnico-nome');
+        const listTecnicos = document.getElementById('list-tecnicos');
+        const formAddCategoria = document.getElementById('form-add-categoria');
+        const inputCategoriaNome = document.getElementById('input-categoria-nome');
+        const listCategorias = document.getElementById('list-categorias');
+
+        // --- Funções Auxiliares de Data ---
+        function getStartOfDay(date = new Date()) {
+            return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+        }
+        function getStartOfWeek(date = new Date()) {
+            const d = new Date(date);
+            const day = d.getDay();
+            const diff = d.getDate() - day + (day === 0 ? -6 : 1);
+            const monday = new Date(d.setDate(diff));
+            return new Date(monday.getFullYear(), monday.getMonth(), monday.getDate());
+        }
+
+        // --- Lógica Principal ---
+        async function initialize() {
+            try {
+                const app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                auth = getAuth(app);
+                await setPersistence(auth, inMemoryPersistence);
+                console.log("Firebase inicializado. Aguardando autenticação...");
+
+                onAuthStateChanged(auth, async (user) => {
+                    if (user) {
+                        userId = user.uid;
+                        userIdDisplayEl.textContent = userId;
+                        userIdContainer.classList.remove('hidden');
+                        
+                        chamadosCollectionRef = collection(db, 'chamados');
+                        tecnicosCollectionRef = collection(db, 'tecnicos');
+                        categoriasCollectionRef = collection(db, 'categorias');
+                        
+                        setupUIListeners();
+                        setupChamadosListener();
+                        setupTecnicosListener();
+                        setupCategoriasListener();
+
+                    } else {
+                        console.log("Usuário não autenticado, tentando login...");
+                        await attemptLogin();
+                    }
+                });
+                if (!auth.currentUser) { await attemptLogin(); }
+            } catch (error) {
+                console.error("Erro na inicialização:", error);
+                showError("Erro fatal ao inicializar. Verifique o console.");
+                loadingOverlay.style.display = 'none';
+            }
+        }
+
+        async function attemptLogin() {
+            try {
+                await signInAnonymously(auth);
+            } catch (error) {
+                console.error("Erro ao autenticar:", error);
+            }
+        }
+
+        // --- Listeners de Snapshot (Leitura de Dados) ---
+
+        function setupChamadosListener() {
+            if (!chamadosCollectionRef) return;
+            const q = query(chamadosCollectionRef, orderBy("timestamp", "desc"));
+            onSnapshot(q, (snapshot) => {
+                allChamados = snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id }));
+                isChamadosLoaded = true;
+                checkInitialLoad();
+                triggerAllUpdates();
+            }, (error) => {
+                console.error("Erro ao carregar chamados:", error);
+                showError("Erro ao carregar chamados.");
+            });
+        }
+
+        function setupTecnicosListener() {
+            if (!tecnicosCollectionRef) return;
+            const q = query(tecnicosCollectionRef, orderBy("nome"));
+            onSnapshot(q, (snapshot) => {
+                techniciansList = snapshot.docs.map(doc => ({
+                    id: doc.id,
+                    nome: doc.data().nome
+                }));
+                
+                if (!currentTechnicianView && techniciansList.length > 0) {
+                    currentTechnicianView = techniciansList[0].nome;
+                }
+                
+                populateTechnicianSelects();
+                isTecnicosLoaded = true;
+                checkInitialLoad();
+                triggerAllUpdates();
+            }, (error) => {
+                console.error("Erro ao carregar técnicos:", error);
+                showError("Erro ao carregar técnicos.");
+            });
+        }
+
+        function setupCategoriasListener() {
+            if (!categoriasCollectionRef) return;
+            const q = query(categoriasCollectionRef, orderBy("nome"));
+            onSnapshot(q, (snapshot) => {
+                categoriesList = snapshot.docs.map(doc => ({
+                    id: doc.id,
+                    nome: doc.data().nome
+                }));
+                populateCategoriaSelect();
+                isCategoriasLoaded = true;
+                checkInitialLoad();
+                triggerAllUpdates();
+            }, (error) => {
+                console.error("Erro ao carregar categorias:", error);
+                showError("Erro ao carregar categorias.");
+            });
+        }
+
+        // --- Listeners de UI (Ações do Usuário) ---
+
+        function setupUIListeners() {
+            navBtnGeral.addEventListener('click', () => showPage('geral'));
+            navBtnTecnico.addEventListener('click', () => showPage('tecnico'));
+            navBtnAdmin.addEventListener('click', () => showPage('admin'));
+            form.addEventListener('submit', handleRegisterChamado);
+            tabelaUltimosChamadosBody.addEventListener('click', handleDeleteClick);
+            selectTecnicoView.addEventListener('change', (e) => {
+                currentTechnicianView = e.target.value;
+                updateDashboardTecnico();
+            });
+            tabelaMeusChamadosBody.addEventListener('change', handleStatusChange);
+            formAddTecnico.addEventListener('submit', handleAddTecnico);
+            formAddCategoria.addEventListener('submit', handleAddCategoria);
+            listTecnicos.addEventListener('click', handleAdminDelete);
+            listCategorias.addEventListener('click', handleAdminDelete);
+        }
+
+        // --- Handlers de Ações (Escrever Dados) ---
+
+        async function handleAddTecnico(e) {
+            e.preventDefault();
+            const nome = inputTecnicoNome.value.trim();
+            if (nome) {
+                try {
+                    await addDoc(tecnicosCollectionRef, { nome: nome });
+                    inputTecnicoNome.value = '';
+                } catch (err) {
+                    console.error("Erro ao adicionar técnico:", err);
+                    showError("Erro ao salvar técnico.");
+                }
+            }
+        }
+
+        async function handleAddCategoria(e) {
+            e.preventDefault();
+            const nome = inputCategoriaNome.value.trim();
+            if (nome) {
+                try {
+                    await addDoc(categoriasCollectionRef, { nome: nome });
+                    inputCategoriaNome.value = '';
+                } catch (err) {
+                    console.error("Erro ao adicionar categoria:", err);
+                    showError("Erro ao salvar categoria.");
+                }
+            }
+        }
+
+        async function handleAdminDelete(e) {
+            if (!e.target.classList.contains('admin-delete-btn')) return;
+            const id = e.target.dataset.id;
+            const collection = e.target.dataset.collection;
+            if (!id || !collection) return;
+
+            const itemNome = e.target.previousElementSibling.textContent;
+
+            if (window.confirm(`Tem certeza que deseja excluir "${itemNome}"?`)) {
+                try {
+                    await deleteDoc(doc(db, collection, id));
+                } catch (err) {
+                    console.error("Erro ao excluir item:", err);
+                    showError("Erro ao excluir item.");
+                }
+            }
+        }
+
+        async function handleRegisterChamado(e) {
+            e.preventDefault();
+            if (techniciansList.length === 0 || categoriesList.length === 0) {
+                showError("Cadastre ao menos um técnico e uma categoria na aba 'Configurações'.");
+                return;
+            }
+            submitButton.disabled = true;
+            submitButton.textContent = "Registrando...";
+            try {
+                const categoria = categoriaEl.value;
+                const descricao = descricaoEl.value; 
+                const proximoTecnico = selectProximoTecnicoEl.value;
+                
+                const novoChamado = {
+                    categoria: categoria,
+                    descricao: descricao,
+                    atribuidoPara: proximoTecnico,
+                    timestamp: Timestamp.now(),
+                    status: "Aberto"
+                };
+
+                await addDoc(chamadosCollectionRef, novoChamado);
+                descricaoEl.value = '';
+                showError("", false);
+            } catch (error) {
+                console.error("Erro ao registrar chamado:", error);
+                showError("Erro ao salvar o chamado.");
+            } finally {
+                submitButton.disabled = false;
+                submitButton.textContent = "Registrar e Atribuir";
+            }
+        }
+
+        async function handleDeleteClick(e) {
+            if (!e.target.classList.contains('delete-btn')) return;
+            const docId = e.target.dataset.id;
+            if (!docId) return;
+            if (window.confirm('Tem certeza que deseja excluir esta atribuição?')) {
+                try {
+                    e.target.disabled = true;
+                    e.target.textContent = 'Excluindo...';
+                    await deleteDoc(doc(db, 'chamados', docId));
+                    showError("", false);
+                } catch (err) {
+                    console.error("Erro ao excluir documento:", err);
+                    showError('Erro ao excluir atribuição.');
+                }
+            }
+        }
+        
+        async function handleStatusChange(e) {
+            if (!e.target.classList.contains('status-checkbox')) return;
+            const checkbox = e.target;
+            const docId = checkbox.dataset.id;
+            const statusType = checkbox.name;
+            const isChecked = checkbox.checked;
+            const row = checkbox.closest('tr');
+            if (!docId) return;
+
+            let newStatus = 'Aberto';
+            if (isChecked) {
+                if (statusType === 'verificando') {
+                    row.querySelector('input[name="finalizado"]').checked = false;
+                    newStatus = 'Verificando';
+                } else if (statusType === 'finalizado') {
+                    row.querySelector('input[name="verificando"]').checked = false;
+                    newStatus = 'Finalizado';
+                }
+            }
+            
+            row.querySelectorAll('input[type="checkbox"]').forEach(cb => cb.disabled = true);
+            try {
+                await updateDoc(doc(db, 'chamados', docId), { status: newStatus });
+            } catch (err) {
+                console.error("Erro ao atualizar status:", err);
+                showError('Erro ao atualizar status.');
+                row.querySelectorAll('input[type="checkbox"]').forEach(cb => cb.disabled = false);
+            }
+        }
+
+        // --- Funções de Atualização de UI ---
+
+        function checkInitialLoad() {
+            // Só esconde o overlay quando TODAS as coleções tiverem sido carregadas (mesmo que vazias)
+            if (isChamadosLoaded && isTecnicosLoaded && isCategoriasLoaded) {
+                loadingOverlay.style.display = 'none';
+                console.log("Todos os dados carregados, ocultando overlay.");
+            }
+        }
+
+        function triggerAllUpdates() {
+            // ** BUG FIX: Removido o if(loading) para forçar update **
+            // Isso garante que as abas escondidas sejam atualizadas
+            if (loadingOverlay.style.display === 'none') {
+                updateDashboardGeral();
+                updateDashboardTecnico();
+                updateAdminUI();
+                updateNextTechnician();
+            }
+        }
+
+        function showPage(pageName) {
+            pageGeral.classList.add('hidden');
+            pageTecnico.classList.add('hidden');
+            pageAdmin.classList.add('hidden');
+            navBtnGeral.classList.remove('active');
+            navBtnTecnico.classList.remove('active');
+            navBtnAdmin.classList.remove('active');
+
+            if (pageName === 'geral') {
+                pageGeral.classList.remove('hidden');
+                navBtnGeral.classList.add('active');
+            } else if (pageName === 'tecnico') {
+                pageTecnico.classList.remove('hidden');
+                navBtnTecnico.classList.add('active');
+            } else if (pageName === 'admin') {
+                pageAdmin.classList.remove('hidden');
+                navBtnAdmin.classList.add('active');
+            }
+        }
+
+        function populateTechnicianSelects() {
+            const currentDistribuidor = selectDistribuidorEl.value;
+            const currentAtribuir = selectProximoTecnicoEl.value;
+            const currentView = selectTecnicoView.value;
+
+            selectDistribuidorEl.innerHTML = '';
+            selectProximoTecnicoEl.innerHTML = '';
+            selectTecnicoView.innerHTML = '';
+            
+            if (techniciansList.length === 0) {
+                 const msg = '<option value="">Cadastre técnicos</option>';
+                 selectDistribuidorEl.innerHTML = msg;
+                 selectProximoTecnicoEl.innerHTML = msg;
+                 selectTecnicoView.innerHTML = msg;
+            }
+
+            techniciansList.forEach(tec => {
+                const option = document.createElement('option');
+                option.value = tec.nome;
+                option.textContent = tec.nome;
+                selectDistribuidorEl.appendChild(option.cloneNode(true));
+                selectProximoTecnicoEl.appendChild(option.cloneNode(true));
+                selectTecnicoView.appendChild(option.cloneNode(true));
+            });
+
+            selectDistribuidorEl.value = currentDistribuidor || (techniciansList[0]?.nome || '');
+            selectProximoTecnicoEl.value = currentAtribuir || (techniciansList[0]?.nome || '');
+            selectTecnicoView.value = currentView || (techniciansList[0]?.nome || '');
+            currentTechnicianView = selectTecnicoView.value;
+        }
+        
+        function populateCategoriaSelect() {
+            const currentCategoria = categoriaEl.value;
+            categoriaEl.innerHTML = '';
+            
+            if (categoriesList.length === 0) {
+                 categoriaEl.innerHTML = '<option value="">Cadastre categorias</option>';
+            }
+
+            categoriesList.forEach(cat => {
+                const option = document.createElement('option');
+                option.value = cat.nome;
+                option.textContent = cat.nome;
+                categoriaEl.appendChild(option);
+            });
+            categoriaEl.value = currentCategoria || (categoriesList[0]?.nome || '');
+        }
+
+        function getNextTechnician() {
+            if (allChamados.length === 0 || techniciansList.length === 0) return (techniciansList[0]?.nome || '');
+            const ultimoChamadoAberto = allChamados.find(c => c.status !== 'Finalizado');
+            const ultimoTecnicoNome = ultimoChamadoAberto ? ultimoChamadoAberto.atribuidoPara : (allChamados[0]?.atribuidoPara || '');
+            
+            const ultimoIndex = techniciansList.findIndex(t => t.nome === ultimoTecnicoNome);
+            
+            if (ultimoIndex === -1) return (techniciansList[0]?.nome || ''); 
+            const proximoIndex = (ultimoIndex + 1) % techniciansList.length;
+            return techniciansList[proximoIndex].nome;
+        }
+
+        function updateNextTechnician() {
+            if (techniciansList.length === 0) return;
+            selectProximoTecnicoEl.value = getNextTechnician();
+        }
+
+        // Atualiza a Página GERAL
+        function updateDashboardGeral() {
+            // ** BUG FIX: Otimização removida **
+            // if (pageGeral.classList.contains('hidden')) return;
+
+            const agora = new Date();
+            const inicioHoje = getStartOfDay(agora).getTime();
+            const inicioSemana = getStartOfWeek(agora).getTime();
+            
+            const chamadosHoje = allChamados.filter(c => c.timestamp.toDate().getTime() >= inicioHoje);
+            const chamadosSemana = allChamados.filter(c => c.timestamp.toDate().getTime() >= inicioSemana);
+            
+            kpiHojeEl.textContent = chamadosHoje.length;
+            kpiSemanaEl.textContent = chamadosSemana.length;
+            
+            // --- Tabela "Contagem por Categoria - Semanal" ---
+            // ** MUDANÇA: Removido 'text-left' dos cabeçalhos dinâmicos **
+            tabelaCategoriasHead.innerHTML = '';
+            let headHTML = '<tr><th scope="col" class="px-6 py-3 text-xs font-medium text-gray-500 uppercase tracking-wider">Técnico</th>';
+            categoriesList.forEach(cat => {
+                headHTML += `<th scope="col" class="px-6 py-3 text-xs font-medium text-gray-500 uppercase tracking-wider">${cat.nome}</th>`;
+            });
+            headHTML += '<th scope="col" class="px-6 py-3 text-xs font-medium text-gray-500 uppercase tracking-wider">Total (Técnico)</th></tr>';
+            tabelaCategoriasHead.innerHTML = headHTML;
+            
+            tabelaCategoriasBody.innerHTML = ''; 
+            techniciansList.forEach(tec => {
+                const chamadosTecnicoSemana = chamadosSemana.filter(c => c.atribuidoPara === tec.nome);
+                let totalRow = 0;
+                let rowHTML = `<td class="px-6 py-4"><div class="text-sm font-semibold text-gray-900">${tec.nome}</div></td>`;
+                categoriesList.forEach(cat => {
+                    const count = chamadosTecnicoSemana.filter(c => c.categoria === cat.nome).length;
+                    rowHTML += `<td class="px-6 py-4 text-sm text-gray-700">${count}</td>`;
+                    totalRow += count;
+                });
+                rowHTML += `<td class="px-6 py-4 text-sm font-bold highlight-text">${totalRow}</td>`;
+                const row = document.createElement('tr');
+                row.innerHTML = rowHTML;
+                tabelaCategoriasBody.appendChild(row);
+            });
+
+            // --- Tabela "Últimos Chamados (Hoje)" ---
+            tabelaUltimosChamadosBody.innerHTML = ''; 
+            chamadosHoje.forEach(chamado => {
+                const row = document.createElement('tr');
+                const status = chamado.status || 'Aberto';
+                const isFinalizado = status === 'Finalizado';
+                
+                // ** BUG FIX: Aplicar classes de cor/tachado explicitamente em cada célula **
+                const rowClass = isFinalizado ? 'line-through bg-gray-50' : '';
+                const tdClass = isFinalizado ? 'text-gray-400' : 'text-gray-700';
+                const tdClassSemibold = isFinalizado ? 'text-gray-400' : 'text-gray-900';
+                const tdClassHora = isFinalizado ? 'text-gray-400' : 'text-gray-500';
+                
+                const deleteBtnDisabled = isFinalizado ? 'disabled' : '';
+                const deleteBtnClass = isFinalizado ? 'text-gray-400 cursor-not-allowed' : 'text-red-600 hover:text-red-800';
+                
+                row.className = rowClass;
+                const hora = chamado.timestamp.toDate().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+                const descText = chamado.descricao || '';
+                const descDisplay = descText ? descText : '<i class="text-gray-400">Sem descrição</i>';
+                
+                row.innerHTML = `
+                    <td class="px-6 py-4"><div class="text-sm font-semibold ${tdClassSemibold}">${chamado.atribuidoPara}</div></td>
+                    <td class="px-6 py-4 text-sm ${tdClass}">${chamado.categoria}</td>
+                    <td class="px-6 py-4 text-sm cell-description ${tdClass}" title="${descText}">${descDisplay}</td>
+                    <td class="px-6 py-4 text-sm ${tdClassHora}">${hora}</td>
+                    <td class="px-6 py-4">
+                        <button class="delete-btn ${deleteBtnClass} text-sm font-medium" data-id="${chamado.id}" ${deleteBtnDisabled}>Excluir</button>
+                    </td>
+                `;
+                tabelaUltimosChamadosBody.appendChild(row);
+            });
+        }
+
+        // Atualiza a Página TÉCNICO
+        function updateDashboardTecnico() {
+            // ** BUG FIX: Otimização removida **
+            // if (pageTecnico.classList.contains('hidden')) return;
+
+            const chamadosFiltrados = allChamados.filter(c => 
+                c.atribuidoPara === currentTechnicianView
+            );
+            
+            tabelaMeusChamadosBody.innerHTML = '';
+            if (chamadosFiltrados.length === 0) {
+                tabelaMeusChamadosBody.innerHTML = '<tr><td colspan="4" class="px-6 py-4 text-center text-gray-500">Nenhum chamado atribuído.</td></tr>';
+                return;
+            }
+
+            chamadosFiltrados.forEach(chamado => {
+                const row = document.createElement('tr');
+                const descText = chamado.descricao || '';
+                const descDisplay = descText ? descText : '<i class="text-gray-400">Sem descrição</i>';
+                const status = chamado.status || 'Aberto';
+                let statusClass = 'text-red-600 bg-red-100'; // Aberto
+                if (status === 'Verificando') {
+                    statusClass = 'text-yellow-700 bg-yellow-100';
+                } else if (status === 'Finalizado') {
+                    statusClass = 'text-green-600 bg-green-100';
+                }
+                const isVerificando = status === 'Verificando' ? 'checked' : '';
+                const isFinalizado = status === 'Finalizado' ? 'checked' : '';
+                
+                const rowClass = isFinalizado ? 'line-through text-gray-400 bg-gray-50' : '';
+                const tdClass = isFinalizado ? 'text-gray-400' : 'text-gray-700';
+
+                row.className = rowClass;
+                row.innerHTML = `
+                    <td class="px-6 py-4">
+                        <span class="px-3 py-1 inline-flex text-xs leading-5 font-semibold rounded-full ${statusClass}">
+                            ${status}
+                        </span>
+                    </td>
+                    <td class="px-6 py-4 text-sm ${tdClass}">${chamado.categoria}</td>
+                    <td class="px-6 py-4 text-sm cell-description ${tdClass}" title="${descText}">${descDisplay}</td>
+                    <td class="px-6 py-4">
+                        <div class="flex items-center space-x-4 justify-center">
+                            <label class="flex items-center space-x-2 cursor-pointer">
+                                <input type="checkbox" name="verificando" data-id="${chamado.id}" class="status-checkbox verificando h-5 w-5 rounded border-gray-300" ${isVerificando}>
+                                <span class="text-sm font-medium ${isFinalizado ? '' : 'text-gray-700'}">Verificando</span>
+                            </label>
+                            <label class="flex items-center space-x-2 cursor-pointer">
+                                <input type="checkbox" name="finalizado" data-id="${chamado.id}" class="status-checkbox finalizado h-5 w-5 rounded border-gray-300" ${isFinalizado}>
+                                <span class="text-sm font-medium ${isFinalizado ? '' : 'text-gray-700'}">Finalizado</span>
+                            </label>
+                        </div>
+                    </td>
+                `;
+                tabelaMeusChamadosBody.appendChild(row);
+            });
+        }
+        
+        // Atualiza a Página ADMIN
+        function updateAdminUI() {
+            // ** BUG FIX: Otimização removida **
+            // if (pageAdmin.classList.contains('hidden')) return;
+            
+            listTecnicos.innerHTML = '';
+            if (techniciansList.length === 0) {
+                listTecnicos.innerHTML = '<li class="text-gray-500">Nenhum técnico cadastrado.</li>';
+            }
+            techniciansList.forEach(tec => {
+                const item = document.createElement('li');
+                item.className = 'admin-list-item';
+                item.innerHTML = `
+                    <span class="font-medium">${tec.nome}</span>
+                    <button class="admin-delete-btn" data-id="${tec.id}" data-collection="tecnicos">Excluir</button>
+                `;
+                listTecnicos.appendChild(item);
+            });
+
+            listCategorias.innerHTML = '';
+            if (categoriesList.length === 0) {
+                listCategorias.innerHTML = '<li class="text-gray-500">Nenhuma categoria cadastrada.</li>';
+            }
+            categoriesList.forEach(cat => {
+                const item = document.createElement('li');
+                item.className = 'admin-list-item';
+                item.innerHTML = `
+                    <span class="font-medium">${cat.nome}</span>
+                    <button class="admin-delete-btn" data-id="${cat.id}" data-collection="categorias">Excluir</button>
+                `;
+                listCategorias.appendChild(item);
+            });
+        }
+
+        function showError(message, show = true) {
+            errorMessageEl.textContent = message;
+            errorMessageEl.classList.toggle('hidden', !show);
+        }
+
+        document.addEventListener('DOMContentLoaded', initialize);
+    </script>
+</body>
+</html>
